@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "MailMate",
+  "version": "0.2.2",
+  "description": "Side panel assistant for preparing individual, authorized business emails in Zoho Mail. No AI, no SMTP/API delivery.",
+  "minimum_chrome_version": "120",
+  "action": { "default_title": "Open MailMate" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["sidePanel", "storage", "alarms", "unlimitedStorage"],
+  "host_permissions": ["https://mail.zoho.com/*", "https://workplace.zoho.com/*", "https://accounts.zoho.com/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://mail.zoho.com/*", "https://workplace.zoho.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}

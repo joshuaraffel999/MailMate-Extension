@@ -1,0 +1,37 @@
+MailMate - install on a Chrome PC
+=================================
+
+Needs: Google Chrome 120 or newer, and your Zoho Mail account.
+
+Install
+-------
+1. Unzip this file to a folder that will stay where it is, for example
+   C:\MailMate\MailMate-<version>
+   Chrome loads MailMate from this folder every time it starts:
+   do not delete or move it afterwards.
+2. In Chrome, open:  chrome://extensions
+3. Turn on "Developer mode" (switch at the top right).
+4. Click "Load unpacked" and choose the unzipped folder
+   (the one that contains manifest.json).
+5. Click the puzzle icon in Chrome's toolbar and pin MailMate.
+6. Open Zoho Mail (workplace.zoho.com or mail.zoho.com) and sign in.
+7. Click the MailMate icon to open the side panel.
+   The header should show Zoho as connected.
+
+Update to a new version
+-----------------------
+1. Unzip the new version and replace the contents of the same folder.
+2. Open chrome://extensions and click the Reload button on MailMate's card.
+3. Reload the Zoho Mail tab.
+Your campaigns, activity and daily-cap count are kept.
+
+Good to know
+------------
+- Data stays on this PC. Campaigns, activity and the daily-cap count are not
+  shared between computers. If two PCs send from the same Zoho account,
+  set a lower daily cap on each.
+- Clicking "Remove" on chrome://extensions deletes MailMate's data on this PC.
+- Chrome may show a notice about developer-mode extensions at startup.
+  That is expected for extensions loaded this way; keep MailMate enabled.
+- Keep the Zoho Mail tab open while a campaign runs. It may be in the
+  background.
