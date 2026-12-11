@@ -1,4 +1,5 @@
 import { textToHtml } from '../campaign/rich-text';
+import { fillHtml, fillText, hasNameToken, recipientName } from '../campaign/personalize';
 import {
   jobTimeoutMs,
   type Campaign,
@@ -273,6 +274,9 @@ function validateForStart(c: Campaign): string | null {
   if (!c.subject.trim()) return 'Enter a subject.';
   if (!c.body.trim()) return 'Enter the email body.';
   if (!c.recipients.some((r) => r.state === 'pending')) return 'No pending recipients.';
+  if (hasNameToken(c.subject) && !fillText(c.subject, undefined, c.nameFallback).trim()) {
+    return 'The subject is only {Name}: recipients without a name would get an empty subject. Set the word to use when there is no name.';
+  }
   return validateSending(c.sending);
 }
 
@@ -378,12 +382,14 @@ async function tick() {
   const frame = (await getMailFrame())!;
 
   // Write-ahead: mark in progress before anything touches Zoho.
+  const name = recipientName(pending, c.nameFormat);
   const job: SendJob = {
     jobId: crypto.randomUUID(),
     campaignId: c.id,
     email: pending.email,
-    subject: c.subject,
-    bodyHtml: c.bodyHtml || textToHtml(c.body),
+    // {Name} is filled here, so Zoho gets a finished email and the checks compare against it.
+    subject: fillText(c.subject, name, c.nameFallback),
+    bodyHtml: fillHtml(c.bodyHtml || textToHtml(c.body), name, c.nameFallback),
     attachments: c.attachments ?? [],
   };
   const manual = c.sending.method === 'manual';

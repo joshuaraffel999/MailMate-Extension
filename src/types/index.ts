@@ -1,5 +1,7 @@
 // Shared types across side panel, service worker and content script.
 
+import type { NameFormat } from '../campaign/personalize';
+
 export type ConnectionStatus = 'connected' | 'not_detected' | 'session_expired' | 'attention_required';
 
 export type CampaignStatus = 'draft' | 'running' | 'paused' | 'stopped' | 'completed' | 'blocked';
@@ -32,6 +34,10 @@ export interface MailFrame {
 
 export interface Recipient {
   email: string;
+  /** Name as imported or typed (full name when known). */
+  name?: string;
+  /** Name was guessed from the address and not yet accepted: not used in emails until then. */
+  nameGuessed?: boolean;
   state: RecipientState;
   /** Provider or controller message for failed / needs-review recipients. */
   note?: string;
@@ -92,6 +98,10 @@ export interface Campaign {
   awaitingUser: AwaitingUser | null;
   /** Files attached to every email. The bytes live in IndexedDB (storage/attachments.ts). */
   attachments: AttachmentMeta[];
+  /** What {Name} becomes: the first name or the whole name. */
+  nameFormat: NameFormat;
+  /** Put in place of {Name} when a recipient has no name. Empty: the placeholder is dropped. */
+  nameFallback: string;
   createdAt: number;
 }
 

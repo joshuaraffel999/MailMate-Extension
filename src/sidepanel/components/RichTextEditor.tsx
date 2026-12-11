@@ -30,7 +30,16 @@ const I = {
   clear: <svg viewBox="0 0 16 16"><path d="M3 3h9M7.5 3L5 13M10 10l4 4M14 10l-4 4" /></svg>,
 };
 
-export function RichTextEditor({ html, onChange }: { html: string; onChange: (html: string, text: string) => void }) {
+export function RichTextEditor({
+  html,
+  onChange,
+  insertToken,
+}: {
+  html: string;
+  onChange: (html: string, text: string) => void;
+  /** A placeholder button at the end of the toolbar, e.g. {Name}. */
+  insertToken?: { label: string; text: string; title: string };
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const saved = useRef<Range | null>(null);
   const lastEmitted = useRef<string | null>(null);
@@ -204,6 +213,29 @@ export function RichTextEditor({ html, onChange }: { html: string; onChange: (ht
           {I.link}
         </button>
         {btn('removeFormat', 'Clear formatting', I.clear)}
+        {insertToken && (
+          <button
+            type="button"
+            className="rte-btn token"
+            title={insertToken.title}
+            aria-label={insertToken.title}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (!saved.current && ref.current) {
+                // Never clicked into the editor yet: add at the end.
+                const r = document.createRange();
+                r.selectNodeContents(ref.current);
+                r.collapse(false);
+                saved.current = r;
+              }
+              restore();
+              document.execCommand('insertText', false, insertToken.text);
+              emit();
+            }}
+          >
+            {insertToken.label}
+          </button>
+        )}
       </div>
       {linkOpen && (
         <div className="rte-link">

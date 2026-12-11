@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MailMate",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Side panel assistant for preparing individual, authorized business emails in Zoho Mail. No AI, no SMTP/API delivery.",
   "minimum_chrome_version": "120",
   "action": { "default_title": "Open MailMate" },

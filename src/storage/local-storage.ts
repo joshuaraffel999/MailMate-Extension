@@ -34,6 +34,8 @@ export function newCampaign(): Campaign {
     activeJobStartedAt: null,
     awaitingUser: null,
     attachments: [],
+    nameFormat: 'first',
+    nameFallback: 'there',
     createdAt: Date.now(),
   };
 }

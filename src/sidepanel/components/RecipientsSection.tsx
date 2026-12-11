@@ -1,48 +1,98 @@
 import { useRef, useState } from 'react';
-import type { Campaign } from '../../types';
-import { classify, splitPasted } from '../../campaign/recipients';
-import { analyzeCsv, columnValues, type CsvTable } from '../../csv/import-parser';
+import type { Campaign, Recipient } from '../../types';
+import { classifyEntries, parsePasted, type Entry } from '../../campaign/recipients';
+import { cleanName, guessName } from '../../campaign/personalize';
+import { analyzeCsv, rowName, type CsvTable } from '../../csv/import-parser';
 import { RecipientList } from './RecipientList';
 
 type Update = (fn: (c: Campaign) => Campaign) => void;
 
-function addEntries(c: Campaign, raw: string[]): { next: Campaign; added: number; invalid: number; dupes: number } {
-  const r = classify(raw, c.recipients.map((x) => x.email));
+/** Adds new addresses, and fills a missing (or guessed) name of an address already in the list. */
+function addEntries(c: Campaign, entries: Entry[]): { next: Campaign; added: number; invalid: number; dupes: number; named: number } {
+  const r = classifyEntries(entries, c.recipients.map((x) => x.email));
+  let named = 0;
+  const existing = c.recipients.map((x) => {
+    const n = r.names.get(x.email);
+    if (!n || (x.name && !x.nameGuessed)) return x;
+    named++;
+    return { ...x, name: n, nameGuessed: undefined };
+  });
   return {
     next: {
       ...c,
-      recipients: [...c.recipients, ...r.valid.map((email) => ({ email, state: 'pending' as const }))],
+      recipients: [...existing, ...r.valid.map((v): Recipient => ({ ...v, state: 'pending' }))],
       invalidEntries: [...c.invalidEntries, ...r.invalid],
       duplicatesRemoved: c.duplicatesRemoved + r.duplicates.length,
     },
     added: r.valid.length,
     invalid: r.invalid.length,
     dupes: r.duplicates.length,
+    named,
   };
+}
+
+function summary(verb: string, r: { added: number; invalid: number; dupes: number; named: number }, from = ''): string {
+  return (
+    `${verb} ${r.added}${from}` +
+    (r.dupes ? `, ${r.dupes} duplicate${r.dupes > 1 ? 's' : ''} skipped` : '') +
+    (r.named ? `, ${r.named} name${r.named > 1 ? 's' : ''} added to addresses already in the list` : '') +
+    (r.invalid ? `, ${r.invalid} invalid` : '') +
+    '.'
+  );
+}
+
+interface CsvState {
+  name: string;
+  table: CsvTable;
+  column: number;
+  nameColumn: number;
+  lastNameColumn: number;
+}
+
+function csvEntries(csv: CsvState): Entry[] {
+  return csv.table.rows.map((row) => {
+    const name = cleanName(rowName(row, csv.nameColumn, csv.lastNameColumn));
+    const raw = (row[csv.column] ?? '').trim();
+    return name ? { raw, name } : { raw };
+  });
 }
 
 export function RecipientsSection({ campaign, update }: { campaign: Campaign; update: Update }) {
   const [mode, setMode] = useState<'none' | 'add' | 'csv' | 'list'>('none');
   const [pasted, setPasted] = useState('');
   const [message, setMessage] = useState<string | null>(null);
-  const [csv, setCsv] = useState<{ name: string; table: CsvTable; column: number } | null>(null);
+  const [csv, setCsv] = useState<CsvState | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const c = campaign;
   const total = c.recipients.length;
+  const named = c.recipients.filter((r) => r.name && !r.nameGuessed).length;
+  const guessed = c.recipients.filter((r) => r.name && r.nameGuessed).length;
+  const guessable = c.recipients.filter((r) => !r.name && guessName(r.email)).length;
 
   function addPasted() {
-    const raw = splitPasted(pasted);
-    if (!raw.length) return;
-    const r = addEntries(c, raw);
+    const entries = parsePasted(pasted);
+    if (!entries.length) return;
+    const r = addEntries(c, entries);
     update(() => r.next);
     setPasted('');
+    setMessage(summary('Added', r));
+  }
+
+  const setRecipients = (fn: (r: Recipient) => Recipient) => update((cur) => ({ ...cur, recipients: cur.recipients.map(fn) }));
+
+  function fillGuesses() {
+    // Count from what is shown now: the update itself runs later.
+    const n = c.recipients.filter((r) => !r.name && guessName(r.email)).length;
+    setRecipients((r) => {
+      const g = r.name ? undefined : guessName(r.email);
+      return g ? { ...r, name: g, nameGuessed: true } : r;
+    });
     setMessage(
-      `Added ${r.added}` +
-        (r.dupes ? `, ${r.dupes} duplicate${r.dupes > 1 ? 's' : ''} skipped` : '') +
-        (r.invalid ? `, ${r.invalid} invalid` : '') +
-        '.',
+      n
+        ? `Guessed ${n} name${n > 1 ? 's' : ''} from the addresses. They show in grey and are not used until you accept them.`
+        : 'No names could be guessed from the remaining addresses.',
     );
   }
 
@@ -59,22 +109,33 @@ export function RecipientsSection({ campaign, update }: { campaign: Campaign; up
       setMessage('The CSV file has no rows.');
       return;
     }
-    setCsv({ name: f.name, table, column: Math.max(0, table.emailColumn) });
+    setCsv({ name: f.name, table, column: Math.max(0, table.emailColumn), nameColumn: table.nameColumn, lastNameColumn: table.lastNameColumn });
     setMode('csv');
     setMessage(null);
   }
 
-  const preview = csv ? classify(columnValues(csv.table, csv.column), c.recipients.map((x) => x.email)) : null;
+  const preview = csv ? classifyEntries(csvEntries(csv), c.recipients.map((x) => x.email)) : null;
+  const previewNamed = preview ? preview.valid.filter((v) => v.name).length : 0;
 
   function importCsv() {
     if (!csv) return;
-    const values = columnValues(csv.table, csv.column);
-    const r = addEntries(c, values);
+    const r = addEntries(c, csvEntries(csv));
     update(() => r.next);
     setCsv(null);
     setMode('none');
-    setMessage(`Imported ${r.added} from ${csv.name}` + (r.dupes ? `, ${r.dupes} duplicates skipped` : '') + (r.invalid ? `, ${r.invalid} invalid` : '') + '.');
+    setMessage(summary('Imported', r, ` from ${csv.name}`));
   }
+
+  const columnOptions = (none: string) => (
+    <>
+      <option value={-1}>{none}</option>
+      {csv?.table.headers.map((h, i) => (
+        <option key={i} value={i}>
+          {h || `Column ${i + 1}`}
+        </option>
+      ))}
+    </>
+  );
 
   return (
     <section aria-labelledby="rec-h">
@@ -107,6 +168,7 @@ export function RecipientsSection({ campaign, update }: { campaign: Campaign; up
         <div className="stats-row">
           <span>
             {total} valid · {c.duplicatesRemoved} duplicates · {c.invalidEntries.length} invalid
+            {total > 0 && ` · ${named} named`}
           </span>
           <button type="button" className="link accent" onClick={() => setMode(mode === 'list' ? 'none' : 'list')}>
             {mode === 'list' ? 'Hide list' : 'View list'}
@@ -121,8 +183,18 @@ export function RecipientsSection({ campaign, update }: { campaign: Campaign; up
 
         {mode === 'add' && (
           <div className="sub-panel">
-            <label htmlFor="paste">Addresses (separate with commas, spaces or new lines)</label>
-            <textarea id="paste" rows={3} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder="name@company.com" />
+            <label htmlFor="paste">Addresses, with an optional name on the same line</label>
+            <textarea
+              id="paste"
+              rows={4}
+              value={pasted}
+              onChange={(e) => setPasted(e.target.value)}
+              placeholder={'Anna Lee <anna@acme.com>\nbob@acme.com, Bob\ncarol@acme.com'}
+            />
+            <p className="hint small">
+              One address per line with its name, like <code>Anna Lee &lt;anna@acme.com&gt;</code> or <code>anna@acme.com, Anna</code>. Lines
+              with only addresses can hold several, separated by commas or spaces.
+            </p>
             <button type="button" onClick={addPasted} disabled={!pasted.trim()}>
               Add
             </button>
@@ -143,12 +215,35 @@ export function RecipientsSection({ campaign, update }: { campaign: Campaign; up
                 </option>
               ))}
             </select>
+            <div className="two-col">
+              <div>
+                <label htmlFor="name-col">Name column</label>
+                <select id="name-col" value={csv.nameColumn} onChange={(e) => setCsv({ ...csv, nameColumn: Number(e.target.value) })}>
+                  {columnOptions('None')}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="last-col">Last name column</label>
+                <select
+                  id="last-col"
+                  value={csv.lastNameColumn}
+                  disabled={csv.nameColumn < 0}
+                  onChange={(e) => setCsv({ ...csv, lastNameColumn: Number(e.target.value) })}
+                >
+                  {columnOptions('None (optional)')}
+                </select>
+              </div>
+            </div>
             <p className="hint">
               {preview.valid.length} new valid · {preview.duplicates.length} duplicates · {preview.invalid.length} invalid
+              {csv.nameColumn >= 0 && ` · ${preview.valid.length - previewNamed} without a name`}
             </p>
             <ul className="preview-list">
-              {preview.valid.slice(0, 5).map((e) => (
-                <li key={e}>{e}</li>
+              {preview.valid.slice(0, 5).map((v) => (
+                <li key={v.email}>
+                  {v.email}
+                  {v.name && <span className="muted"> → {v.name}</span>}
+                </li>
               ))}
               {preview.valid.length > 5 && <li className="hint">…and {preview.valid.length - 5} more</li>}
             </ul>
@@ -177,9 +272,42 @@ export function RecipientsSection({ campaign, update }: { campaign: Campaign; up
 
         {mode === 'list' && (
           <div className="sub-panel">
+            {total > 0 && (
+              <div className="names-bar">
+                <span>
+                  {named} of {total} have a name
+                  {guessed > 0 && ` · ${guessed} guessed`}
+                </span>
+                {guessable > 0 && (
+                  <button type="button" className="secondary small" onClick={fillGuesses} title="Only fills empty names. Role addresses like info@ are skipped.">
+                    Fill names from addresses
+                  </button>
+                )}
+              </div>
+            )}
+            {guessed > 0 && (
+              <div className="guess-bar" role="status">
+                <span>Guessed names are grey and not used until you accept them. Click one to fix it.</span>
+                <div className="row-buttons">
+                  <button type="button" className="small" onClick={() => setRecipients((r) => (r.nameGuessed ? { ...r, nameGuessed: undefined } : r))}>
+                    Accept {guessed} guess{guessed > 1 ? 'es' : ''}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary small"
+                    onClick={() => setRecipients((r) => (r.nameGuessed ? { ...r, name: undefined, nameGuessed: undefined } : r))}
+                  >
+                    Remove guesses
+                  </button>
+                </div>
+              </div>
+            )}
             <RecipientList
               recipients={c.recipients}
               onRemove={(email) => update((cur) => ({ ...cur, recipients: cur.recipients.filter((r) => r.email !== email) }))}
+              onRename={(email, name) =>
+                setRecipients((r) => (r.email === email ? { ...r, name: cleanName(name), nameGuessed: undefined } : r))
+              }
             />
             {c.invalidEntries.length > 0 && (
               <>

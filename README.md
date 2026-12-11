@@ -10,7 +10,13 @@ See `mailmate_final_specification.md`.
   subject and formatted body, up to 5 attachments (20 MB total, the same files for every recipient),
   daily cap (50 / 80 / 100 / custom, rolling 24 hours), interval in minutes (0.5 to 120, typed or
   picked from presets, optionally random between half and 1.5x the value) and an optional sending window.
-- Review step with the exact message and a recipient-consent confirmation before starting.
+- Recipient names: a name column in CSV imports (first name, full name, or first + last), names pasted
+  with addresses (`Anna Lee <anna@acme.com>` or `anna@acme.com, Anna`), names typed or fixed in the list,
+  and an optional *Fill names from addresses* button whose guesses stay grey and unused until accepted.
+  The **+ Name** button puts `{Name}` in the subject or body; each email gets that recipient's first or
+  full name, or a word you choose (default "there") when there is no name.
+- Review step with the exact message for each recipient (Prev / Next), warnings for missing names, and a
+  recipient-consent confirmation before starting.
 - Sending engine: for each recipient it opens Zoho's **New Mail**, fills To, Subject and body, attaches
   the files through Zoho's own attach control and waits for the upload to finish, reads
   every field back, clicks Zoho's **Send**, and records *Sent* only after Zoho shows a "sent" confirmation.

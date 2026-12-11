@@ -42,11 +42,34 @@ export interface CsvTable {
   hasHeader: boolean;
   /** Suggested column index holding email addresses, or -1. */
   emailColumn: number;
+  /** Suggested column with the (first or full) name, or -1. */
+  nameColumn: number;
+  /** Suggested last-name column, only when a separate first-name column exists, or -1. */
+  lastNameColumn: number;
+}
+
+const FIRST_NAME_H = /^(first[\s_-]*name|given[\s_-]*name|fname|forename|vorname|pr[ée]nom)$/i;
+const FULL_NAME_H = /^(full[\s_-]*name|name|names|contact([\s_-]*name)?|recipient([\s_-]*name)?|person|display[\s_-]*name)$/i;
+const LAST_NAME_H = /^(last[\s_-]*name|surname|family[\s_-]*name|lname|nachname|nom)$/i;
+
+/** Name columns from the headers: a first-name column (with its last-name partner) or a full-name one. */
+function findNameColumns(headers: string[]): { nameColumn: number; lastNameColumn: number } {
+  const first = headers.findIndex((h) => FIRST_NAME_H.test(h.trim()));
+  if (first >= 0) return { nameColumn: first, lastNameColumn: headers.findIndex((h) => LAST_NAME_H.test(h.trim())) };
+  return { nameColumn: headers.findIndex((h) => FULL_NAME_H.test(h.trim())), lastNameColumn: -1 };
+}
+
+/** The name in one row: the name column, plus the last-name column when one is chosen. */
+export function rowName(row: string[], nameColumn: number, lastNameColumn: number): string {
+  if (nameColumn < 0) return '';
+  const parts = [row[nameColumn] ?? ''];
+  if (lastNameColumn >= 0 && lastNameColumn !== nameColumn) parts.push(row[lastNameColumn] ?? '');
+  return parts.map((p) => p.trim()).filter(Boolean).join(' ');
 }
 
 export function analyzeCsv(text: string): CsvTable {
   const all = parseCsv(text);
-  if (all.length === 0) return { headers: [], rows: [], hasHeader: false, emailColumn: -1 };
+  if (all.length === 0) return { headers: [], rows: [], hasHeader: false, emailColumn: -1, nameColumn: -1, lastNameColumn: -1 };
 
   const first = all[0].map((h) => h.trim());
   const hasHeader = !first.some((f) => f.includes('@'));
@@ -67,7 +90,9 @@ export function analyzeCsv(text: string): CsvTable {
     }
     emailColumn = best;
   }
-  return { headers, rows, hasHeader, emailColumn };
+  const names = hasHeader ? findNameColumns(headers) : { nameColumn: -1, lastNameColumn: -1 };
+  if (names.nameColumn === emailColumn) names.nameColumn = -1;
+  return { headers, rows, hasHeader, emailColumn, ...names };
 }
 
 export function columnValues(table: CsvTable, column: number): string[] {
